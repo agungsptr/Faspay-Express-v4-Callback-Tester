@@ -1,0 +1,21 @@
+{
+  "name": "faspay-tester",
+  "version": "1.0.0",
+  "description": "Faspay Express v4 callback tester tool",
+  "type": "module",
+  "scripts": {
+    "start": "bun run server.ts",
+    "dev": "bun --watch server.ts"
+  },
+  "dependencies": {
+    "@ngrok/ngrok": "^1.4.0",
+    "axios": "^1.7.9",
+    "dotenv": "^17.3.1",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^25.5.0",
+    "typescript": "^5.7.3"
+  }
+}
