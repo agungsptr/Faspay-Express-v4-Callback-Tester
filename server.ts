@@ -16,8 +16,8 @@ const FASPAY_MERCHANT_USER_ID = process.env.FASPAY_MERCHANT_USER_ID ?? "";
 const FASPAY_MERCHANT_PASSWORD = process.env.FASPAY_MERCHANT_PASSWORD ?? "";
 const NGROK_AUTHTOKEN = process.env.NGROK_AUTHTOKEN ?? "";
 
-// ── Signature helper ──────────────────────────────────────
-// Algorithm: SHA1( MD5(userId + password + billNo + billTotal) )
+// ── Signature helpers ─────────────────────────────────────
+// Trigger signature: SHA1( MD5(userId + password + billNo + billTotal) )
 function generateSignature(billNo: string, billTotal: string): string {
   const raw =
     FASPAY_MERCHANT_USER_ID + FASPAY_MERCHANT_PASSWORD + billNo + billTotal;
@@ -31,6 +31,30 @@ function generateSignature(billNo: string, billTotal: string): string {
   console.log("Signature :", signature);
 
   return signature;
+}
+
+// Callback signature: SHA1( MD5(userId + password + billNo + paymentStatusCode) )
+function validateCallbackSignature(
+  billNo: string,
+  paymentStatusCode: string,
+  receivedSignature: string,
+): boolean {
+  const raw =
+    FASPAY_MERCHANT_USER_ID +
+    FASPAY_MERCHANT_PASSWORD +
+    billNo +
+    paymentStatusCode;
+  const md5 = createHash("md5").update(raw).digest("hex").toLowerCase();
+  const expected = createHash("sha1").update(md5).digest("hex").toLowerCase();
+
+  console.log("\n─── Callback Signature Debug ────────────────");
+  console.log("user_id           :", FASPAY_MERCHANT_USER_ID);
+  console.log("raw string        :", raw);
+  console.log("MD5               :", md5);
+  console.log("Expected signature:", expected);
+  console.log("Received signature:", receivedSignature?.toLowerCase());
+
+  return expected === receivedSignature?.toLowerCase();
 }
 
 function toDateString(date: Date): string {
@@ -48,7 +72,7 @@ const DEFAULT_PAYLOAD = {
   bill_total: "1000000",
   bill_desc: "Pembayaran #12345678",
   cust_no: "12",
-  payment_channel: ["500"],
+  payment_channel: ["500", "800", "801", "802", "402"],
   cust_name: "Nur Auliya",
   msisdn: "628122131187",
   email: "ngetest@gmail.com",
@@ -152,16 +176,33 @@ app.post("/trigger", async (req: Request, res: Response) => {
 // ── GET + POST /callback — receive Faspay callback ──
 const handleCallback = (req: Request, res: Response) => {
   const ts = new Date().toISOString();
+  const body = req.body ?? {};
+
+  const billNo = String(body.MERCHANT_TRANID.split("_")[0] ?? "");
+  const paymentStatusCode = String(body.TXN_STATUS ?? "");
+  const receivedSignature = String(body.SIGNATURE ?? "");
+
+  // ── Signature validation ───────────────────────
+  const isValid = validateCallbackSignature(
+    billNo,
+    paymentStatusCode,
+    receivedSignature,
+  );
 
   console.log("\n╔══════════════════════════════════════════════╗");
   console.log(`║  CALLBACK RECEIVED  [${ts}]`);
   console.log("╠══════════════════════════════════════════════╣");
-  console.log("║  METHOD  :", req.method);
-  console.log("║  HEADERS :", JSON.stringify(req.headers, null, 2));
-  console.log("║  BODY    :", JSON.stringify(req.body, null, 2));
+  console.log("║  METHOD    :", req.method);
+  console.log(`║  SIGNATURE : ${isValid ? "✅ VALID" : "❌ INVALID"}`);
+  console.log("╠══════════════════════════════════════════════╣");
+  console.log("║  HEADERS   :", JSON.stringify(req.headers, null, 2));
+  console.log("║  BODY      :", JSON.stringify(body, null, 2));
   console.log("╚══════════════════════════════════════════════╝\n");
 
-  res.status(200).json({ status: "received", timestamp: ts });
+  // Always return 200 so Faspay doesn't retry
+  res
+    .status(200)
+    .json({ status: "received", timestamp: ts, signature_valid: isValid });
 };
 
 app.get(CALLBACK_PATH, handleCallback);
